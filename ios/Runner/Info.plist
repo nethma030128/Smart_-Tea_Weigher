@@ -45,5 +45,11 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+
+	<!-- Location permission usage strings for geolocator -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>This app needs your location to save worker coordinates when registering a worker.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>This app may use your location to associate workers with a location (used only when registering a worker).</string>
 </dict>
 </plist>

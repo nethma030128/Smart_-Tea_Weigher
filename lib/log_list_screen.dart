@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:intl/intl.dart';
-import '../main.dart'; // For theme
+import 'themes/app_theme.dart'; // For theme
 
 class LogListScreen extends StatefulWidget {
-  const LogListScreen({Key? key}) : super(key: key);
+  const LogListScreen({super.key});
 
   @override
   State<LogListScreen> createState() => _LogListScreenState();
@@ -12,6 +12,15 @@ class LogListScreen extends StatefulWidget {
 
 class _LogListScreenState extends State<LogListScreen> {
   DateTime _selectedDate = DateTime.now();
+
+  // Parse timestamp values safely from various DB representations.
+  int _parseTimestamp(dynamic t) {
+    if (t == null) return 0;
+    if (t is int) return t;
+    if (t is double) return t.toInt();
+    if (t is String) return int.tryParse(t) ?? 0;
+    return 0;
+  }
 
   // We need these refs to look up names
   final DatabaseReference _workersRef = FirebaseDatabase.instance.ref(
@@ -66,46 +75,69 @@ class _LogListScreenState extends State<LogListScreen> {
       '/weighing_logs/${_getFormattedDate(_selectedDate)}',
     );
 
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
+    return Container(
+      color: AppTheme.lightGreen,
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Date Selector Row
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Weighing History',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.primaryGreen,
+                  Flexible(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Weighing History',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primaryGreen,
+                          ),
+                          softWrap: true,
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'All logs for the selected day',
+                          style: TextStyle(fontSize: 14, color: Colors.grey),
+                          softWrap: true,
+                        ),
+                      ],
                     ),
                   ),
-                  const Text(
-                    'All logs for the selected day',
-                    style: TextStyle(fontSize: 16, color: Colors.grey),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    flex: 1,
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 130),
+                        child: TextButton.icon(
+                          icon: Icon(Icons.calendar_today, color: AppTheme.accentOrange, size: 18),
+                          label: Text(
+                            DateFormat('MMM d, yyyy').format(_selectedDate),
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.accentOrange,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onPressed: () => _selectDate(context),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
-              ),
-              TextButton.icon(
-                icon: Icon(Icons.calendar_today, color: AppTheme.accentOrange),
-                label: Text(
-                  DateFormat('MMM d, yyyy').format(_selectedDate),
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.accentOrange,
-                  ),
-                ),
-                onPressed: () => _selectDate(context),
-              ),
-            ],
+              );
+            },
           ),
-          const Divider(height: 30),
+          Divider(height: 30, color: Colors.grey[300]),
 
           // StreamBuilder to get the logs
           Expanded(
@@ -120,10 +152,10 @@ class _LogListScreenState extends State<LogListScreen> {
                 }
                 if (!snapshot.hasData ||
                     snapshot.data!.snapshot.value == null) {
-                  return const Center(
+                  return Center(
                     child: Text(
                       'No logs found for this date.',
-                      style: TextStyle(fontSize: 16, color: Colors.grey),
+                      style: TextStyle(fontSize: 16, color: Colors.grey[600]),
                     ),
                   );
                 }
@@ -132,18 +164,23 @@ class _LogListScreenState extends State<LogListScreen> {
                 Map<dynamic, dynamic> logsMap =
                     snapshot.data!.snapshot.value as Map<dynamic, dynamic>;
 
-                // Convert to a list
-                var logList = logsMap.entries.map((e) {
-                  var logData = e.value as Map<dynamic, dynamic>;
-                  logData['key'] = e.key; // Keep the log ID
-                  return logData;
-                }).toList();
+                // Convert to a flat list, skipping any Logs_ID_ parent nodes
+                List<Map<dynamic, dynamic>> logList = [];
+                logsMap.forEach((key, value) {
+                  // Skip Logs_ID_ nodes; store only individual log entries
+                  if (!key.toString().startsWith('Logs_ID_') && value is Map) {
+                    final Map<dynamic, dynamic> map = Map<dynamic, dynamic>.from(value);
+                    map['key'] = key;
+                    logList.add(map);
+                  }
+                });
 
-                // Sort by timestamp (newest first)
-                logList.sort(
-                  (a, b) =>
-                      (b['timestamp'] as int).compareTo(a['timestamp'] as int),
-                );
+                // Sort by timestamp (newest first) with null-safe parsing
+                logList.sort((a, b) {
+                  final int ta = _parseTimestamp(a['timestamp']);
+                  final int tb = _parseTimestamp(b['timestamp']);
+                  return tb.compareTo(ta);
+                });
 
                 return ListView.builder(
                   itemCount: logList.length,
@@ -152,65 +189,99 @@ class _LogListScreenState extends State<LogListScreen> {
                     String farmerId = log['farmer_id'] ?? 'N/A';
                     String deviceId = log['device_id'] ?? 'N/A';
                     String weight = log['weight']?.toString() ?? '0';
-                    int timestamp = log['timestamp'] ?? 0;
+                    int timestamp = _parseTimestamp(log['timestamp']);
 
                     String formattedTime = 'No timestamp';
                     if (timestamp != 0) {
-                      formattedTime =
-                          DateFormat('hh:mm:ss a') // Just the time
-                              .format(
-                                DateTime.fromMillisecondsSinceEpoch(
-                                  timestamp * 1000,
-                                ),
-                              );
+                      // Detect if timestamp is milliseconds or seconds
+                      DateTime dt;
+                      if (timestamp > 1000000000000) {
+                        // Already milliseconds
+                        dt = DateTime.fromMillisecondsSinceEpoch(timestamp);
+                      } else {
+                        // Likely seconds
+                        dt = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+                      }
+                      formattedTime = DateFormat('hh:mm:ss a').format(dt);
                     }
 
                     return Card(
-                      margin: const EdgeInsets.symmetric(vertical: 6),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: AppTheme.primaryGreen.withOpacity(
-                            0.1,
-                          ),
-                          child: Text(
-                            weight,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.primaryGreen,
+                      color: Colors.white,
+                      elevation: 1,
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              radius: 22,
+                              backgroundColor: AppTheme.primaryGreen.withValues(alpha: 0.12),
+                              child: Text(
+                                weight,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.primaryGreen,
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                        // Use FutureBuilders to get the names
-                        title: FutureBuilder(
-                          future: _getFarmerName(farmerId),
-                          builder:
-                              (context, AsyncSnapshot<String> nameSnapshot) {
-                                String name = nameSnapshot.data ?? '...';
-                                return Text(
-                                  '$name (ID: $farmerId)',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
+                            const SizedBox(width: 12),
+                            // Textual content expands and wraps
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  FutureBuilder(
+                                    future: _getFarmerName(farmerId),
+                                    builder: (context, AsyncSnapshot<String> nameSnapshot) {
+                                      String name = nameSnapshot.data ?? '...';
+                                      return Text(
+                                        name,
+                                        style: const TextStyle(fontWeight: FontWeight.bold),
+                                        softWrap: true,
+                                        overflow: TextOverflow.visible,
+                                      );
+                                    },
                                   ),
-                                );
-                              },
-                        ),
-                        subtitle: FutureBuilder(
-                          future: _getDeviceName(deviceId),
-                          builder:
-                              (context, AsyncSnapshot<String> deviceSnapshot) {
-                                String deviceName =
-                                    deviceSnapshot.data ?? '...';
-                                return Text('At $formattedTime on $deviceName');
-                              },
-                        ),
-                        trailing: Text(
-                          '$weight kg',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.accentOrange,
-                          ),
+                                  Text(
+                                    'ID: $farmerId',
+                                    style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  FutureBuilder(
+                                    future: _getDeviceName(deviceId),
+                                    builder: (context, AsyncSnapshot<String> deviceSnapshot) {
+                                      String deviceName = deviceSnapshot.data ?? '...';
+                                      return Text(
+                                        'At $formattedTime on $deviceName',
+                                        style: TextStyle(fontSize: 12, color: Colors.grey[800]),
+                                        softWrap: true,
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            // Trailing weight constrained to avoid overflow
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(minWidth: 60),
+                              child: Align(
+                                alignment: Alignment.topRight,
+                                child: Text(
+                                  '$weight kg',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.accentOrange,
+                                  ),
+                                  textAlign: TextAlign.right,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );
@@ -221,6 +292,7 @@ class _LogListScreenState extends State<LogListScreen> {
           ),
         ],
       ),
-    );
+    ),
+  );
   }
 }

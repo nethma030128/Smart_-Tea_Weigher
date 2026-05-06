@@ -1,0 +1,25 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For Flutter web debugging, this file provides two configs:
+    // 1) "Flutter: Launch Chrome" - launches the Flutter app on Chrome (port 8080)
+    // 2) "Launch Chrome against localhost" - attaches Chrome to an already-running dev server
+    "version": "0.2.0",
+    "configurations": [
+        
+        {
+            "name": "Flutter: Launch Chrome",
+            "type": "dart",
+            "request": "launch",
+            "program": "${workspaceFolder}/lib/main.dart",
+            "args": ["-d", "chrome", "--web-port=8080", "--web-hostname=0.0.0.0"]
+        },
+        {
+            "type": "chrome",
+            "request": "launch",
+            "name": "Launch Chrome against localhost",
+            "url": "http://localhost:8080",
+            "webRoot": "${workspaceFolder}"
+        }
+    ]
+}

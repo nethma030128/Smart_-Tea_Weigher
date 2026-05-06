@@ -1,4 +1,4 @@
-package com.example.iot_tea
+package com.example.dummy_project
 
 import io.flutter.embedding.android.FlutterActivity
 
